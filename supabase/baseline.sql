@@ -68190,6 +68190,78 @@ comment on function public.fn_valor_preenchido_reenvia_a_venda() is
 revoke execute on function public.fn_valor_preenchido_reenvia_a_venda() from public, anon, authenticated;
 grant execute on function public.fn_valor_preenchido_reenvia_a_venda() to service_role;
 
+-- ---- marcação de reunião no negócio (migration acelera_0013; gatilho fica no apêndice) ----
+create or replace function public.fn_acelera_nome_da_etapa(p_stage_id uuid)
+returns text
+language sql
+stable
+security definer
+set search_path to 'public', 'pg_temp'
+as $fn$
+  select lower(translate(btrim(s.name), 'ÁÀÂÃÉÊÍÓÔÕÚÇáàâãéêíóôõúç', 'AAAAEEIOOOUCaaaaeeiooouc'))
+    from public.crm_stages s
+   where s.id = p_stage_id
+$fn$;
+
+comment on function public.fn_acelera_nome_da_etapa(uuid) is
+  'Acelera: nome da etapa sem acento e em minúsculas, para achar "Reunião marcada"/"Reunião feita" pelo nome.';
+
+revoke execute on function public.fn_acelera_nome_da_etapa(uuid) from public, anon, authenticated;
+grant execute on function public.fn_acelera_nome_da_etapa(uuid) to service_role;
+
+create or replace function public.fn_acelera_marca_reuniao()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public', 'pg_temp'
+as $fn$
+declare
+  v_etapa text;
+  v_tags text[] := coalesce(new.tags, '{}');
+  v_meta jsonb := coalesce(new.source_metadata, '{}'::jsonb);
+begin
+  -- 1. Entrou numa etapa de reunião: põe a etiqueta.
+  if tg_op = 'INSERT' or new.stage_id is distinct from old.stage_id then
+    v_etapa := public.fn_acelera_nome_da_etapa(new.stage_id);
+    if v_etapa in ('reuniao marcada', 'reuniao feita') and not ('Reunião agendada' = any(v_tags)) then
+      v_tags := array_append(v_tags, 'Reunião agendada');
+    end if;
+    if v_etapa = 'reuniao feita' and not ('Reunião realizada' = any(v_tags)) then
+      v_tags := array_append(v_tags, 'Reunião realizada');
+    end if;
+  end if;
+
+  -- 2. A data acompanha a etiqueta: aparece com ela, some sem ela.
+  if 'Reunião agendada' = any(v_tags) then
+    if v_meta->>'reuniao_agendada_em' is null then
+      v_meta := v_meta || jsonb_build_object('reuniao_agendada_em', now());
+    end if;
+  else
+    v_meta := v_meta - 'reuniao_agendada_em';
+  end if;
+  if 'Reunião realizada' = any(v_tags) then
+    if v_meta->>'reuniao_realizada_em' is null then
+      v_meta := v_meta || jsonb_build_object('reuniao_realizada_em', now());
+    end if;
+  else
+    v_meta := v_meta - 'reuniao_realizada_em';
+  end if;
+
+  new.tags := v_tags;
+  new.source_metadata := v_meta;
+  return new;
+exception when others then
+  -- Mover ou salvar o negócio NUNCA falha por causa da marcação.
+  raise warning 'fn_acelera_marca_reuniao: % (negocio %)', sqlerrm, new.id;
+  return new;
+end$fn$;
+
+comment on function public.fn_acelera_marca_reuniao() is
+  'Acelera: etiquetas "Reunião agendada"/"Reunião realizada" ao entrar em "Reunião marcada"/"Reunião feita", com a data em source_metadata (reuniao_agendada_em / reuniao_realizada_em).';
+
+revoke execute on function public.fn_acelera_marca_reuniao() from public, anon, authenticated;
+grant execute on function public.fn_acelera_marca_reuniao() to service_role;
+
 -- ---- unificar fichas de negócio (migration acelera_0008) ----
 
 alter table public.crm_leads
@@ -73776,5 +73848,14 @@ create trigger trg_valor_preenchido_reenvia_a_venda
         and new.value_cents > 0
         and coalesce(old.value_cents, 0) <= 0)
   execute function public.fn_valor_preenchido_reenvia_a_venda();
+
+notify pgrst, 'reload schema';
+
+-- ---- marcação de reunião no negócio: gatilho (migration acelera_0013) ----
+drop trigger if exists trg_acelera_marca_reuniao on public.crm_leads;
+create trigger trg_acelera_marca_reuniao
+  before insert or update of stage_id, tags on public.crm_leads
+  for each row
+  execute function public.fn_acelera_marca_reuniao();
 
 notify pgrst, 'reload schema';

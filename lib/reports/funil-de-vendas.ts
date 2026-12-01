@@ -157,6 +157,12 @@ export interface LeadDoFunil {
   criadoEm: string;
   etapaId: string;
   doMeta: boolean;
+  /**
+   * Marcações de reunião (etiquetas "Reunião agendada"/"Reunião realizada",
+   * acelera_0013): quando cada uma apareceu. Ausente = o lead não tem a marca.
+   */
+  reuniaoAgendadaEm?: string | null;
+  reuniaoRealizadaEm?: string | null;
 }
 
 export interface EntradaEmEtapa {
@@ -166,9 +172,10 @@ export interface EntradaEmEtapa {
 }
 
 /**
- * Cada conjunto é "chegou até aqui": a etapa-chave e as que vêm depois dela
- * no funil (menos perdida). Lead que pulou direto para "Fechou" também
- * marcou e fez reunião.
+ * As etapas de reunião pelo nome. A CONTAGEM de reunião agendada/realizada
+ * não usa mais isto: vem da marcação do lead (etiquetas, acelera_0013), que
+ * a equipe também põe à mão quando o card pulou a etapa. Regra do Danilo
+ * (01/12/2026). Aqui fica para avisar quando o funil não tem as etapas.
  */
 export interface EtapasChave {
   reuniao: Set<string>;
@@ -235,20 +242,29 @@ export function leadsDoFunil(input: {
 
   const novosNaEtapa = novos.map((l) => ({ id: l.id, entrouEm: l.criadoEm })).sort(porData);
 
+  // Reunião agendada/realizada vêm da MARCAÇÃO do lead, não da etapa atual.
+  const marcados = (
+    de: LeadDoFunil[],
+    data: (l: LeadDoFunil) => string | null | undefined,
+    soNoPeriodo: boolean,
+  ) =>
+    de
+      .filter((l) => {
+        const d = data(l);
+        return Boolean(d) && (!soNoPeriodo || dentro(d as string, janela));
+      })
+      .map((l) => ({ id: l.id, entrouEm: data(l) ?? null }))
+      .sort(porData);
+
   if (modo === "coorte") {
-    const passaram = (alvo: Set<string>) =>
-      novos
-        .filter((l) => alvo.has(l.etapaId) || primeiraEntrada(l.id, alvo, false) !== null)
-        .map((l) => ({ id: l.id, entrouEm: primeiraEntrada(l.id, alvo, false) }))
-        .sort(porData);
     return {
       novos: novosNaEtapa,
       responderam: novos
         .filter((l) => l.contatoId && primeiraResposta.has(l.contatoId))
         .map((l) => ({ id: l.id, entrouEm: primeiraResposta.get(l.contatoId as string) ?? null }))
         .sort(porData),
-      reuniao: passaram(etapas.reuniao),
-      compareceram: passaram(etapas.compareceu),
+      reuniao: marcados(novos, (l) => l.reuniaoAgendadaEm, false),
+      compareceram: marcados(novos, (l) => l.reuniaoRealizadaEm, false),
       fecharam: novos
         .filter((l) => etapas.ganha.has(l.etapaId))
         .map((l) => ({ id: l.id, entrouEm: primeiraEntrada(l.id, etapas.ganha, false) }))
@@ -273,8 +289,8 @@ export function leadsDoFunil(input: {
   return {
     novos: novosNaEtapa,
     responderam: responderam.sort(porData),
-    reuniao: entraramNo(etapas.reuniao),
-    compareceram: entraramNo(etapas.compareceu),
+    reuniao: marcados(leads, (l) => l.reuniaoAgendadaEm, true),
+    compareceram: marcados(leads, (l) => l.reuniaoRealizadaEm, true),
     fecharam: entraramNo(etapas.ganha),
   };
 }
@@ -318,10 +334,7 @@ export function somarGasto(linhas: Array<{ spend?: string | null }>): number {
 /** Referência do comercial: a conversão que se espera em cada passagem. */
 export const IDEAL = { agendamento: 20, comparecimento: 75, venda: 30 } as const;
 
-/**
- * Etapas-chave: "Reunião marcada" e "Reunião feita" pelo nome, e cada uma
- * junto com as que vêm depois dela (posição maior, fora as perdidas).
- */
+/** Etapas-chave: "Reunião marcada" e "Reunião feita" pelo nome; ganha pela flag. */
 export function acharEtapasChave(
   etapas: Array<{ id: string; name: string; is_won: boolean; is_lost?: boolean; position?: number }>,
 ): EtapasChave {
@@ -331,17 +344,10 @@ export function acharEtapasChave(
       .replace(/[̀-ͯ]/g, "")
       .trim()
       .toLowerCase();
-  const daqui = (nome: string) => {
-    const chave = etapas.find((e) => normal(e.name) === nome);
-    if (!chave) return new Set<string>();
-    const pos = chave.position ?? 0;
-    return new Set(
-      etapas.filter((e) => !e.is_lost && (e.id === chave.id || (e.position ?? -1) > pos)).map((e) => e.id),
-    );
-  };
+  const pelo = (nome: string) => new Set(etapas.filter((e) => normal(e.name) === nome).map((e) => e.id));
   return {
-    reuniao: daqui("reuniao marcada"),
-    compareceu: daqui("reuniao feita"),
+    reuniao: pelo("reuniao marcada"),
+    compareceu: pelo("reuniao feita"),
     ganha: new Set(etapas.filter((e) => e.is_won).map((e) => e.id)),
   };
 }

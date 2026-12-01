@@ -306,6 +306,20 @@ async function carregar(
   ))
     porId.set(l.id, l);
 
+  // Quem tem marcação de reunião: a etiqueta pode ter sido posta à mão no
+  // período sem mudança de etapa nele. São poucos (dezenas).
+  const comMarca = await lerTudo<LinhaDeLead>((a, b) =>
+    admin
+      .from("crm_leads")
+      .select(CAMPOS_DO_LEAD)
+      .eq("organization_id", orgId)
+      .eq("pipeline_id", pipelineId)
+      .not("source_metadata->>reuniao_agendada_em", "is", null)
+      .order("id")
+      .range(a, b),
+  );
+  for (const l of comMarca) if (!porId.has(l.id)) porId.set(l.id, l);
+
   const ids = [...porId.keys()];
 
   // Mudanças de etapa desses leads em QUALQUER data (a coorte pergunta
@@ -356,6 +370,8 @@ async function carregar(
     criadoEm: l.created_at,
     etapaId: l.stage_id,
     doMeta: ehDoMeta(l.source, l.source_metadata),
+    reuniaoAgendadaEm: dataDaMarca(l.source_metadata, "reuniao_agendada_em"),
+    reuniaoRealizadaEm: dataDaMarca(l.source_metadata, "reuniao_realizada_em"),
   }));
   const titulos = new Map([...porId.values()].map((l) => [l.id, l.title ?? ""]));
   return { leads, entradas, primeiraResposta, titulos };
@@ -448,4 +464,10 @@ async function lerEnviosAoMeta(admin: SupabaseClient, orgId: string, de: Date): 
     status: l.status,
     em: l.attempted_at ?? l.created_at,
   }));
+}
+
+/** Data (ISO) gravada pela marcação de reunião em `source_metadata`; null sem marca. */
+function dataDaMarca(meta: Record<string, unknown> | null, chave: string): string | null {
+  const v = meta?.[chave];
+  return typeof v === "string" && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null;
 }
