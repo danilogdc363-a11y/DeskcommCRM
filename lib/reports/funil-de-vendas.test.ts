@@ -6,6 +6,7 @@ import {
   contarEventosDoMeta,
   contarFunil,
   contarSemEnvio,
+  leadsDoFunil,
   etapasDosEventos,
   custoPor,
   destinoDaMudanca,
@@ -22,10 +23,10 @@ import {
 } from "./funil-de-vendas";
 
 const nov = janelaLivre("2026-11-01", "2026-11-23")!;
-// "Chegou até": reunião agendada inclui as etapas depois dela; realizada também.
+// Marcação: só conta quem passou pela própria etapa de reunião.
 const etapas = {
-  reuniao: new Set(["reu", "feita", "won"]),
-  compareceu: new Set(["feita", "won"]),
+  reuniao: new Set(["reu"]),
+  compareceu: new Set(["feita"]),
   ganha: new Set(["won"]),
 };
 
@@ -82,10 +83,14 @@ describe("ehDoMeta", () => {
 
 describe("contarFunil — coorte", () => {
   const leads = [
-    lead("a", "2026-11-02T12:00:00Z", "reu"),
+    lead("a", "2026-11-02T12:00:00Z", "reu", { reuniaoAgendadaEm: "2026-11-02T14:00:00Z" }),
     lead("b", "2026-11-05T12:00:00Z", "won"),
     lead("c", "2026-11-06T12:00:00Z", "novo"),
-    lead("d", "2026-11-07T12:00:00Z", "perdido"),
+    // Perdido depois da reunião: a marcação fica.
+    lead("d", "2026-11-07T12:00:00Z", "perdido", {
+      reuniaoAgendadaEm: "2026-11-08T12:00:00Z",
+      reuniaoRealizadaEm: "2026-11-09T12:00:00Z",
+    }),
     lead("velho", "2026-10-02T12:00:00Z", "won"),
   ];
   const entradas: EntradaEmEtapa[] = [
@@ -101,7 +106,7 @@ describe("contarFunil — coorte", () => {
   it("conta só os criados no período, onde estão hoje", () => {
     expect(
       contarFunil({ modo: "coorte", janela: nov, etapas, leads, entradas, primeiraResposta }),
-    ).toEqual({ novos: 4, responderam: 2, reuniao: 3, compareceram: 1, fecharam: 1 });
+    ).toEqual({ novos: 4, responderam: 2, reuniao: 2, compareceram: 1, fecharam: 1 });
   });
 
   it("aplica o filtro de origem", () => {
@@ -116,7 +121,7 @@ describe("contarFunil — coorte", () => {
         primeiraResposta,
         filtro: (l) => l.doMeta,
       }),
-    ).toEqual({ novos: 1, responderam: 1, reuniao: 1, compareceram: 1, fecharam: 1 });
+    ).toEqual({ novos: 1, responderam: 1, reuniao: 0, compareceram: 0, fecharam: 1 });
   });
 
   it("lead sem contato não conta como respondeu", () => {
@@ -135,9 +140,12 @@ describe("contarFunil — coorte", () => {
 describe("contarFunil — movimento", () => {
   it("conta quem entrou em cada degrau no período, mesmo criado antes", () => {
     const leads = [
-      lead("velho", "2026-10-02T12:00:00Z", "won"),
-      lead("novo", "2026-11-03T12:00:00Z", "reu"),
-      lead("mexeu-fora", "2026-10-01T12:00:00Z", "reu"),
+      lead("velho", "2026-10-02T12:00:00Z", "won", {
+        reuniaoAgendadaEm: "2026-11-04T12:00:00Z",
+        reuniaoRealizadaEm: "2026-11-06T12:00:00Z",
+      }),
+      lead("novo", "2026-11-03T12:00:00Z", "reu", { reuniaoAgendadaEm: "2026-11-03T13:00:00Z" }),
+      lead("mexeu-fora", "2026-10-01T12:00:00Z", "reu", { reuniaoAgendadaEm: "2026-10-05T12:00:00Z" }),
     ];
     const entradas: EntradaEmEtapa[] = [
       { leadId: "velho", paraEtapaId: "reu", em: "2026-11-04T12:00:00Z" },
@@ -172,7 +180,7 @@ describe("números do painel", () => {
     expect(custoPor(null, 10)).toBeNull();
   });
 
-  it("cada reunião conta a etapa e as que vêm depois, fora a perdida", () => {
+  it("cada reunião é só a própria etapa, achada pelo nome", () => {
     const k = acharEtapasChave([
       { id: "0", name: "Em atendimento", is_won: false, position: 2000 },
       { id: "1", name: "Reunião marcada", is_won: false, position: 3000 },
@@ -181,8 +189,8 @@ describe("números do painel", () => {
       { id: "3", name: "Fechou", is_won: true, position: 6000 },
       { id: "5", name: "Não fechou", is_won: false, is_lost: true, position: 7000 },
     ]);
-    expect([...k.reuniao].sort()).toEqual(["1", "2", "3", "4"]);
-    expect([...k.compareceu].sort()).toEqual(["2", "3", "4"]);
+    expect([...k.reuniao]).toEqual(["1"]);
+    expect([...k.compareceu]).toEqual(["2"]);
     expect([...k.ganha]).toEqual(["3"]);
   });
 
@@ -278,5 +286,56 @@ describe("eventos que o Meta recebeu", () => {
     expect(r.reuniao).toBe(1);
     expect(r.fecharam).toBe(0);
     expect(r.novos).toBeUndefined();
+  });
+});
+
+describe("lista de leads de cada etapa", () => {
+  const leads = [
+    lead("velho", "2026-10-02T12:00:00Z", "won"),
+    lead("novo", "2026-11-03T12:00:00Z", "reu", { reuniaoAgendadaEm: "2026-11-03T13:00:00Z" }),
+  ];
+  const entradas: EntradaEmEtapa[] = [
+    { leadId: "velho", paraEtapaId: "won", em: "2026-11-10T12:00:00Z" },
+    { leadId: "novo", paraEtapaId: "reu", em: "2026-11-05T13:00:00Z" },
+    { leadId: "novo", paraEtapaId: "reu", em: "2026-11-03T13:00:00Z" },
+  ];
+  const primeiraResposta = new Map([["c-novo", "2026-11-03T12:30:00Z"]]);
+
+  it("traz a primeira entrada na etapa e bate com a contagem", () => {
+    const base = { janela: nov, etapas, leads, entradas, primeiraResposta };
+    for (const modo of ["coorte", "movimento"] as const) {
+      const listas = leadsDoFunil({ ...base, modo });
+      const contagem = contarFunil({ ...base, modo });
+      for (const k of Object.keys(contagem) as Array<keyof typeof contagem>) {
+        expect(listas[k].length).toBe(contagem[k]);
+      }
+    }
+    const mov = leadsDoFunil({ ...base, modo: "movimento" });
+    expect(mov.reuniao).toEqual([{ id: "novo", entrouEm: "2026-11-03T13:00:00Z" }]);
+    expect(mov.novos).toEqual([{ id: "novo", entrouEm: "2026-11-03T12:00:00Z" }]);
+  });
+});
+
+describe("marcação de reunião realizada", () => {
+  it("conta pela etiqueta: vale para no-show, nutrição ou perdido, e não para quem pulou sem marca", () => {
+    const leads = [
+      lead("noshow", "2026-11-02T12:00:00Z", "remarcar", { reuniaoRealizadaEm: "2026-11-05T12:00:00Z" }),
+      lead("nutricao", "2026-11-02T12:00:00Z", "nutricao", { reuniaoRealizadaEm: "2026-11-07T12:00:00Z" }),
+      lead("pulou", "2026-11-02T12:00:00Z", "won"),
+      lead("outubro", "2026-10-02T12:00:00Z", "won", { reuniaoRealizadaEm: "2026-10-20T12:00:00Z" }),
+    ];
+    const listas = leadsDoFunil({
+      modo: "movimento",
+      janela: nov,
+      etapas,
+      leads,
+      entradas: [{ leadId: "pulou", paraEtapaId: "won", em: "2026-11-08T12:00:00Z" }],
+      primeiraResposta: new Map(),
+    });
+    expect(listas.compareceram).toEqual([
+      { id: "noshow", entrouEm: "2026-11-05T12:00:00Z" },
+      { id: "nutricao", entrouEm: "2026-11-07T12:00:00Z" },
+    ]);
+    expect(listas.fecharam.map((l) => l.id)).toEqual(["pulou"]);
   });
 });

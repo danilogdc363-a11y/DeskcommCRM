@@ -10,7 +10,14 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 
 import { useT } from "@/hooks/i18n/useT";
-import { useFunilDeVendas, type Origem, type PeriodoDoFunil } from "@/hooks/reports/useFunilDeVendas";
+import Link from "next/link";
+
+import {
+  useFunilDeVendas,
+  type LeadDaLista,
+  type Origem,
+  type PeriodoDoFunil,
+} from "@/hooks/reports/useFunilDeVendas";
 import {
   IDEAL,
   custoPor,
@@ -132,6 +139,7 @@ export function FunilDeVendasClient() {
   const t = useT();
   const [periodo, setPeriodo] = useState<PeriodoDoFunil>({ preset: "este_mes" });
   const [modo, setModo] = useState<Modo>("movimento");
+  const [aberta, setAberta] = useState<keyof ContagemDoFunil | null>(null);
   const [origem, setOrigem] = useState<Origem>("geral");
   const [livre, setLivre] = useState({ de: "", ate: hojeEmBrasilia() });
   const consulta = useFunilDeVendas(periodo, modo);
@@ -266,6 +274,8 @@ export function FunilDeVendasClient() {
                     <div className="flex flex-col items-center gap-2 md:flex-row md:gap-4">
                       <div className="flex w-full justify-center md:w-[66%]">
                         <Trapezio
+                          aberta={aberta === e.chave}
+                          onClick={() => setAberta(aberta === e.chave ? null : e.chave)}
                           largura={100 - i * 13}
                           fundo={e.fundo}
                           texto={e.texto}
@@ -291,6 +301,14 @@ export function FunilDeVendasClient() {
               })}
             </section>
 
+            {aberta && (
+              <ListaDaEtapa
+                titulo={t(ETAPAS.find((x) => x.chave === aberta)?.rotulo ?? "")}
+                leads={dados.leadsPorEtapa[origem][aberta]}
+                onFechar={() => setAberta(null)}
+              />
+            )}
+
             {origem === "meta" && dados.meta.ok && (
               <DiferencaDoMeta noMeta={dados.meta.atual.leadsNoMeta} noCrm={recorte.atual.novos} />
             )}
@@ -302,6 +320,8 @@ export function FunilDeVendasClient() {
 }
 
 function Trapezio(props: {
+  aberta: boolean;
+  onClick: () => void;
   largura: number;
   fundo: string;
   texto: string;
@@ -311,10 +331,14 @@ function Trapezio(props: {
 }) {
   const t = useT();
   return (
-    <div
-      className="flex h-28 flex-col items-center justify-center"
-      title={t("Antes: {n}").replace("{n}", inteiro.format(props.antes))}
+    <button
+      type="button"
+      onClick={props.onClick}
+      aria-expanded={props.aberta}
+      className="flex h-28 cursor-pointer flex-col items-center justify-center transition-opacity hover:opacity-90"
+      title={`${t("Clique para ver os leads desta etapa")} · ${t("Antes: {n}").replace("{n}", inteiro.format(props.antes))}`}
       style={{
+        outline: props.aberta ? `2px solid ${LARANJA}` : undefined,
         width: `${props.largura}%`,
         backgroundColor: props.fundo,
         color: props.texto,
@@ -330,7 +354,7 @@ function Trapezio(props: {
       <span className="mt-0.5 text-[11px] opacity-80">
         <Variacao agora={props.numero} antes={props.antes} />
       </span>
-    </div>
+    </button>
   );
 }
 
@@ -346,6 +370,62 @@ function Ideal({ real, ideal }: { real: number | null; ideal: number }) {
     >
       {t("ideal {n}%").replace("{n}", String(ideal))}
     </span>
+  );
+}
+
+const dataHora = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo",
+  day: "2-digit",
+  month: "2-digit",
+  year: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** Os leads que a etapa contou: quando chegaram ao CRM e quando entraram nela. */
+function ListaDaEtapa({ titulo, leads, onFechar }: { titulo: string; leads: LeadDaLista[]; onFechar: () => void }) {
+  const t = useT();
+  return (
+    <section className="rounded-xl border border-[#3d3d3d] bg-[#262626] p-4">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h2 className="text-lg uppercase" style={DISPLAY}>
+          {titulo} <span style={{ color: LARANJA }}>· {inteiro.format(leads.length)}</span>
+        </h2>
+        <button type="button" onClick={onFechar} className="rounded-full bg-[#3d3d3d] px-3 py-1 text-xs font-semibold">
+          {t("Fechar")}
+        </button>
+      </div>
+      {leads.length === 0 ? (
+        <p className="text-sm text-[#b5b5b5]">{t("Nenhum lead nesta etapa no período.")}</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="text-xs uppercase tracking-[0.1em] text-[#8a8a8a]">
+              <tr>
+                <th className="py-2 pr-4 font-normal">{t("Lead")}</th>
+                <th className="py-2 pr-4 font-normal">{t("Chegou ao CRM")}</th>
+                <th className="py-2 font-normal">{t("Entrou nesta etapa")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {leads.map((l) => (
+                <tr key={l.id} className="border-t border-[#333]">
+                  <td className="py-2 pr-4">
+                    <Link href={`/app/leads/${l.id}`} className="hover:underline" style={{ color: "#f2f2f2" }}>
+                      {l.titulo || t("(sem nome)")}
+                    </Link>
+                  </td>
+                  <td className="py-2 pr-4 text-[#b5b5b5]">{l.criadoEm ? dataHora.format(new Date(l.criadoEm)) : "—"}</td>
+                  <td className="py-2 text-[#b5b5b5]">
+                    {l.entrouEm ? dataHora.format(new Date(l.entrouEm)) : t("já estava, sem mudança registrada")}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 

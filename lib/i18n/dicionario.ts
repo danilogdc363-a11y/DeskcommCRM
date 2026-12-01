@@ -19880,6 +19880,11 @@ export const DICIONARIO: Traducoes = {
   "pulados": { es: "omitidos" },
 
   // ─── Acelera: Análise › Funil do comercial ───
+  "Clique para ver os leads desta etapa": { es: "Haz clic para ver los leads de esta etapa" },
+  "Nenhum lead nesta etapa no período.": { es: "Ningún lead en esta etapa en el período." },
+  "Chegou ao CRM": { es: "Llegó al CRM" },
+  "Entrou nesta etapa": { es: "Entró en esta etapa" },
+  "já estava, sem mudança registrada": { es: "ya estaba, sin cambio registrado" },
   "Meta recebeu {n}": { es: "Meta recibió {n}" },
   "{n} falharam": { es: "{n} fallaron" },
   "{n} sem envio": { es: "{n} sin envío" },
