@@ -11,6 +11,15 @@ export interface NumerosDoMeta {
   leadsNoMeta: number;
 }
 
+export interface LeadDaLista {
+  id: string;
+  titulo: string;
+  /** Quando o lead chegou ao CRM. */
+  criadoEm: string | null;
+  /** Quando entrou nesta etapa (null: está nela sem mudança registrada). */
+  entrouEm: string | null;
+}
+
 export type Origem = "meta" | "geral" | "organico";
 type Comparado = { atual: ContagemDoFunil; antes: ContagemDoFunil };
 
@@ -21,6 +30,8 @@ export interface FunilDeVendas {
   janela: { primeiroDia: string; ultimoDia: string };
   anterior: { primeiroDia: string; ultimoDia: string };
   origens: Record<Origem, Comparado>;
+  /** Os leads de cada etapa no período atual — a lista que abre ao clicar. */
+  leadsPorEtapa: Record<Origem, Record<Degrau, LeadDaLista[]>>;
   /** Eventos que o Meta recebeu no período (todas as origens). */
   eventosDoMeta: {
     porEtapa: Record<Degrau, EventosDoDegrau>;
