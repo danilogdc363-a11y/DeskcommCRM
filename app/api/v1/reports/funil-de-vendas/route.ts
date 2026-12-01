@@ -25,6 +25,7 @@ import {
   acharEtapasChave,
   contarEventosDoMeta,
   contarFunil,
+  leadsDoFunil,
   contarSemEnvio,
   etapasDosEventos,
   destinoDaMudanca,
@@ -56,6 +57,7 @@ const LOTE = 200;
 
 type LinhaDeLead = {
   id: string;
+  title: string | null;
   contact_id: string | null;
   created_at: string;
   stage_id: string;
@@ -63,7 +65,7 @@ type LinhaDeLead = {
   source_metadata: Record<string, unknown> | null;
 };
 
-const CAMPOS_DO_LEAD = "id, contact_id, created_at, stage_id, source, source_metadata";
+const CAMPOS_DO_LEAD = "id, title, contact_id, created_at, stage_id, source, source_metadata";
 
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
@@ -136,6 +138,35 @@ export async function GET(req: NextRequest): Promise<Response> {
 
     const doMeta = (l: LeadDoFunil) => l.doMeta;
     const organico = (l: LeadDoFunil) => !l.doMeta;
+    // A lista que abre ao clicar numa etapa: a mesma conta do número, no período atual.
+    const porId = new Map(dados.leads.map((l) => [l.id, l]));
+    const detalhar = (filtro?: (l: LeadDoFunil) => boolean) => {
+      const listas = leadsDoFunil({
+        modo,
+        janela,
+        etapas,
+        leads: dados.leads,
+        entradas: dados.entradas,
+        primeiraResposta: dados.primeiraResposta,
+        filtro,
+      });
+      return Object.fromEntries(
+        Object.entries(listas).map(([degrau, lista]) => [
+          degrau,
+          lista.map((x) => {
+            const lead = porId.get(x.id);
+            return {
+              id: x.id,
+              titulo: dados.titulos.get(x.id) ?? "",
+              criadoEm: lead?.criadoEm ?? null,
+              entrouEm: x.entrouEm,
+            };
+          }),
+        ]),
+      );
+    };
+    const leadsPorEtapa = { geral: detalhar(), meta: detalhar(doMeta), organico: detalhar(organico) };
+
     const origens = {
       geral: { atual: contar(janela), antes: contar(anterior) },
       meta: { atual: contar(janela, doMeta), antes: contar(anterior, doMeta) },
@@ -159,6 +190,7 @@ export async function GET(req: NextRequest): Promise<Response> {
         janela: { primeiroDia: janela.primeiroDia, ultimoDia: janela.ultimoDia },
         anterior: { primeiroDia: anterior.primeiroDia, ultimoDia: anterior.ultimoDia },
         origens,
+        leadsPorEtapa,
         eventosDoMeta,
         meta: anuncios.ok
           ? {
@@ -192,7 +224,12 @@ async function carregar(
   pipelineId: string,
   etapasDoFunil: Set<string>,
   intervalo: { de: Date; ate: Date },
-): Promise<{ leads: LeadDoFunil[]; entradas: EntradaEmEtapa[]; primeiraResposta: Map<string, string> }> {
+): Promise<{
+  leads: LeadDoFunil[];
+  entradas: EntradaEmEtapa[];
+  primeiraResposta: Map<string, string>;
+  titulos: Map<string, string>;
+}> {
   const de = intervalo.de.toISOString();
   const ate = intervalo.ate.toISOString();
 
@@ -320,7 +357,8 @@ async function carregar(
     etapaId: l.stage_id,
     doMeta: ehDoMeta(l.source, l.source_metadata),
   }));
-  return { leads, entradas, primeiraResposta };
+  const titulos = new Map([...porId.values()].map((l) => [l.id, l.title ?? ""]));
+  return { leads, entradas, primeiraResposta, titulos };
 }
 
 async function lerEmLotes<T>(

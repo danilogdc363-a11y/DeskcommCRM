@@ -6,6 +6,7 @@ import {
   contarEventosDoMeta,
   contarFunil,
   contarSemEnvio,
+  leadsDoFunil,
   etapasDosEventos,
   custoPor,
   destinoDaMudanca,
@@ -278,5 +279,35 @@ describe("eventos que o Meta recebeu", () => {
     expect(r.reuniao).toBe(1);
     expect(r.fecharam).toBe(0);
     expect(r.novos).toBeUndefined();
+  });
+});
+
+describe("lista de leads de cada etapa", () => {
+  const leads = [
+    lead("velho", "2026-10-02T12:00:00Z", "won"),
+    lead("novo", "2026-11-03T12:00:00Z", "reu"),
+  ];
+  const entradas: EntradaEmEtapa[] = [
+    { leadId: "velho", paraEtapaId: "won", em: "2026-11-10T12:00:00Z" },
+    { leadId: "novo", paraEtapaId: "reu", em: "2026-11-05T13:00:00Z" },
+    { leadId: "novo", paraEtapaId: "reu", em: "2026-11-03T13:00:00Z" },
+  ];
+  const primeiraResposta = new Map([["c-novo", "2026-11-03T12:30:00Z"]]);
+
+  it("traz a primeira entrada na etapa e bate com a contagem", () => {
+    const base = { janela: nov, etapas, leads, entradas, primeiraResposta };
+    for (const modo of ["coorte", "movimento"] as const) {
+      const listas = leadsDoFunil({ ...base, modo });
+      const contagem = contarFunil({ ...base, modo });
+      for (const k of Object.keys(contagem) as Array<keyof typeof contagem>) {
+        expect(listas[k].length).toBe(contagem[k]);
+      }
+    }
+    const mov = leadsDoFunil({ ...base, modo: "movimento" });
+    expect(mov.reuniao).toEqual([
+      { id: "novo", entrouEm: "2026-11-03T13:00:00Z" },
+      { id: "velho", entrouEm: "2026-11-10T12:00:00Z" },
+    ]);
+    expect(mov.novos).toEqual([{ id: "novo", entrouEm: "2026-11-03T12:00:00Z" }]);
   });
 });

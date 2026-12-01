@@ -189,14 +189,22 @@ function dentro(iso: string, j: Janela): boolean {
   return t >= j.de.getTime() && t < j.ate.getTime();
 }
 
+/** Um lead que entrou numa etapa do funil, e quando. */
+export interface LeadNaEtapa {
+  id: string;
+  /** Quando entrou nesta etapa; `null` quando está nela sem mudança registrada. */
+  entrouEm: string | null;
+}
+
 /**
- * Conta os quatro degraus.
+ * Os leads de cada etapa — a mesma conta do número do painel, então a lista
+ * que abre ao clicar numa etapa sempre bate com o número dela.
  *
  * `leads` traz TODOS os leads citados (criados no período e os que se
  * moveram nele); `entradas` todas as mudanças de etapa desses leads;
  * `primeiraResposta` a primeira mensagem recebida de cada contato.
  */
-export function contarFunil(input: {
+export function leadsDoFunil(input: {
   modo: Modo;
   janela: Janela;
   etapas: EtapasChave;
@@ -204,46 +212,82 @@ export function contarFunil(input: {
   entradas: EntradaEmEtapa[];
   primeiraResposta: Map<string, string>;
   filtro?: (l: LeadDoFunil) => boolean;
-}): ContagemDoFunil {
-  const { modo, janela, etapas, entradas, primeiraResposta } = input;
+}): Record<keyof ContagemDoFunil, LeadNaEtapa[]> {
+  const { modo, janela, etapas, primeiraResposta } = input;
   const leads = input.filtro ? input.leads.filter(input.filtro) : input.leads;
   const novos = leads.filter((l) => dentro(l.criadoEm, janela));
 
+  const entradasPorLead = new Map<string, EntradaEmEtapa[]>();
+  for (const e of input.entradas) {
+    const lista = entradasPorLead.get(e.leadId) ?? [];
+    lista.push(e);
+    entradasPorLead.set(e.leadId, lista);
+  }
+  /** Primeira entrada do lead num conjunto de etapas (no período, se pedido). */
+  const primeiraEntrada = (leadId: string, alvo: Set<string>, soNoPeriodo: boolean): string | null => {
+    const datas = (entradasPorLead.get(leadId) ?? [])
+      .filter((e) => alvo.has(e.paraEtapaId) && (!soNoPeriodo || dentro(e.em, janela)))
+      .map((e) => e.em)
+      .sort();
+    return datas[0] ?? null;
+  };
+  const porData = (a: LeadNaEtapa, b: LeadNaEtapa) => (a.entrouEm ?? "").localeCompare(b.entrouEm ?? "");
+
+  const novosNaEtapa = novos.map((l) => ({ id: l.id, entrouEm: l.criadoEm })).sort(porData);
+
   if (modo === "coorte") {
-    const passouPor = (lead: LeadDoFunil, alvo: Set<string>) =>
-      alvo.has(lead.etapaId) ||
-      entradas.some((e) => e.leadId === lead.id && alvo.has(e.paraEtapaId));
+    const passaram = (alvo: Set<string>) =>
+      novos
+        .filter((l) => alvo.has(l.etapaId) || primeiraEntrada(l.id, alvo, false) !== null)
+        .map((l) => ({ id: l.id, entrouEm: primeiraEntrada(l.id, alvo, false) }))
+        .sort(porData);
     return {
-      novos: novos.length,
-      responderam: novos.filter((l) => l.contatoId && primeiraResposta.has(l.contatoId)).length,
-      reuniao: novos.filter((l) => passouPor(l, etapas.reuniao)).length,
-      compareceram: novos.filter((l) => passouPor(l, etapas.compareceu)).length,
-      fecharam: novos.filter((l) => etapas.ganha.has(l.etapaId)).length,
+      novos: novosNaEtapa,
+      responderam: novos
+        .filter((l) => l.contatoId && primeiraResposta.has(l.contatoId))
+        .map((l) => ({ id: l.id, entrouEm: primeiraResposta.get(l.contatoId as string) ?? null }))
+        .sort(porData),
+      reuniao: passaram(etapas.reuniao),
+      compareceram: passaram(etapas.compareceu),
+      fecharam: novos
+        .filter((l) => etapas.ganha.has(l.etapaId))
+        .map((l) => ({ id: l.id, entrouEm: primeiraEntrada(l.id, etapas.ganha, false) }))
+        .sort(porData),
     };
   }
 
-  const ids = new Set(leads.map((l) => l.id));
-  const entrouNo = (alvo: Set<string>) =>
-    new Set(
-      entradas
-        .filter((e) => ids.has(e.leadId) && alvo.has(e.paraEtapaId) && dentro(e.em, janela))
-        .map((e) => e.leadId),
-    ).size;
-  const contatos = new Set(
+  const entraramNo = (alvo: Set<string>) =>
     leads
-      .map((l) => l.contatoId)
-      .filter((c): c is string => {
-        if (!c) return false;
-        const primeira = primeiraResposta.get(c);
-        return Boolean(primeira && dentro(primeira, janela));
-      }),
-  );
+      .map((l) => ({ id: l.id, entrouEm: primeiraEntrada(l.id, alvo, true) }))
+      .filter((x) => x.entrouEm !== null)
+      .sort(porData);
+  // Um por contato: a primeira resposta é do contato, não do negócio.
+  const vistos = new Set<string>();
+  const responderam: LeadNaEtapa[] = [];
+  for (const l of [...leads].sort((a, b) => a.criadoEm.localeCompare(b.criadoEm))) {
+    const primeira = l.contatoId ? primeiraResposta.get(l.contatoId) : undefined;
+    if (!l.contatoId || !primeira || !dentro(primeira, janela) || vistos.has(l.contatoId)) continue;
+    vistos.add(l.contatoId);
+    responderam.push({ id: l.id, entrouEm: primeira });
+  }
   return {
-    novos: novos.length,
-    responderam: contatos.size,
-    reuniao: entrouNo(etapas.reuniao),
-    compareceram: entrouNo(etapas.compareceu),
-    fecharam: entrouNo(etapas.ganha),
+    novos: novosNaEtapa,
+    responderam: responderam.sort(porData),
+    reuniao: entraramNo(etapas.reuniao),
+    compareceram: entraramNo(etapas.compareceu),
+    fecharam: entraramNo(etapas.ganha),
+  };
+}
+
+/** Conta as etapas: o tamanho de cada lista de `leadsDoFunil`. */
+export function contarFunil(input: Parameters<typeof leadsDoFunil>[0]): ContagemDoFunil {
+  const listas = leadsDoFunil(input);
+  return {
+    novos: listas.novos.length,
+    responderam: listas.responderam.length,
+    reuniao: listas.reuniao.length,
+    compareceram: listas.compareceram.length,
+    fecharam: listas.fecharam.length,
   };
 }
 
