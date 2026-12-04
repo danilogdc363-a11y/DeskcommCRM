@@ -37,6 +37,7 @@ import { avisoDeAgendamentoNoWhatsAppHandler } from "@/lib/agenda/aviso-de-agend
 import { avisoDeCasoAoSuporteHandler } from "@/lib/escalacao/aviso-ao-suporte.handler";
 import { avisoDeHandoffHandler } from "@/lib/escalacao/aviso-de-handoff.handler";
 import { casoNaCentralHandler } from "@/lib/escalacao/caso-na-central.handler";
+import { conversaoDePosVendaHandler } from "@/lib/conversoes/pos-venda.handler";
 import { followupGatilhoCasoHandler } from "@/lib/followup/gatilho-caso.handler";
 import { followupGatilhoEtapaHandler } from "@/lib/followup/gatilho-etapa.handler";
 import { followupGatilhoLeadHandler } from "@/lib/followup/gatilho-lead.handler";
@@ -99,6 +100,8 @@ const PULA: EventHandler[] = [
   conversaoDeEtapaMetaHandler,
   conversaoDeNascimentoMetaHandler,
   conversaoDeCliqueMetaHandler,
+  // Pós-venda manda à Meta (rede): org parada não envia, igual às outras conversões.
+  conversaoDePosVendaHandler,
   pinoReintentoHandler,
 ];
 
