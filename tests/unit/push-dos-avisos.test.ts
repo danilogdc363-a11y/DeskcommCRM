@@ -26,6 +26,7 @@ import { webPushInboundHandler } from "@/lib/notifications/push.handler";
 import { dispatchEvent, registerHandler, type EventRow } from "@/lib/event-log/dispatcher";
 import { corpoDoAvisoDeEtapa, tituloDoAvisoDeEtapa } from "@/lib/leads/aviso-de-etapa";
 import { PAPEL_MINIMO_DA_CENTRAL } from "@/lib/ai/inbox-destino";
+import { avisoDaConexao } from "@/lib/channels/health";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 
@@ -106,6 +107,27 @@ describe("aviso da Central → celular", () => {
       tag: "aviso:i2",
       href: "/app/inbox/c1",
     });
+  });
+
+  it("conexão de WhatsApp caída: o aviso da Central vai ao celular de quem alcança a Central, abrindo a Central", async () => {
+    const aviso = avisoDaConexao({ reachable: true, status: "SCAN_QR_CODE", detail: null }, "Comercial")!;
+    vi.mocked(createAdminClient).mockReturnValue(banco({
+      agent_inbox_items: { id: "i9", kind: aviso.kind, ref_kind: "channel_session", ref_id: "s1", title: aviso.title, body: aviso.body },
+      organizations: { locale: "pt-BR" },
+    }) as never);
+    const r = await webPushInboundHandler.handle(evento("central.aviso_criado", { item_id: "i9" }));
+    expect(r.status).toBe("ok");
+    const [org, payload, quem] = vi.mocked(enviarPushDaOrg).mock.calls[0]!;
+    expect(org).toBe(ORG);
+    expect(payload).toEqual({
+      title: aviso.title,
+      body: aviso.body,
+      corpoSemPrevia: aviso.body,
+      tag: "aviso:i9",
+      href: "/app/ai/inbox",
+    });
+    // Todo admin e a SDR (agent) — o piso da Central, sem nome nem e-mail no código.
+    expect(quem).toEqual({ papelMinimo: PAPEL_MINIMO_DA_CENTRAL });
   });
 
   it("passagem de clone antigo (ref no contato) abre o contato", async () => {

@@ -80,6 +80,14 @@ describe("qual som cada aviso pede", () => {
     expect(somDoAviso({ kind: "proposta_travada", ref_kind: "proposal" })).toBeNull();
   });
 
+  it("conexão de WhatsApp caída (QR ou fora do ar) → som de pessoa; outra origem de alerta de número, não", () => {
+    expect(somDoAviso({ kind: "qr_rescan", ref_kind: "channel_session" })).toBe("pessoa");
+    expect(somDoAviso({ kind: "channel_number_alert", ref_kind: "channel_session" })).toBe("pessoa");
+    // Sem a conexão como origem (ex.: alerta de número do canal oficial), segue só na tela.
+    expect(somDoAviso({ kind: "channel_number_alert", ref_kind: null })).toBeNull();
+    expect(somDoAviso({ kind: "channel_template_review", ref_kind: "channel_session" })).toBeNull();
+  });
+
   it("a proposta nova entre os sons que tocam — e um aviso já visto não repete", () => {
     const vistos = new Set(["a"]);
     expect(

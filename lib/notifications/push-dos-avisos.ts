@@ -35,6 +35,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { PAPEL_MINIMO_DA_CENTRAL, REFERENCIAS_DE_AVISO } from "@/lib/ai/inbox-destino";
+import { REF_KIND_SESSAO } from "@/lib/channels/health";
 import type { VisibilityMode } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
@@ -169,6 +170,17 @@ async function montarPush(admin: SupabaseClient, orgId: string, item: Aviso): Pr
       tag,
       href: destinoDaPassagem(item),
     };
+  }
+
+  // Conexão de WhatsApp caída: o título do aviso já diz QUAL conexão (nome da
+  // conexão, não dado de cliente). Abre a Central, e não Conexões: aquela tela é
+  // de admin e o push vai a todo `agent`+ — a Central é onde todos veem o aviso
+  // e a orientação "peça a quem administra".
+  if (item.ref_kind === REF_KIND_SESSAO) {
+    const body = item.body
+      ? truncar(item.body)
+      : traduzir("Nenhuma mensagem entra nem sai por esta conexão.", idioma);
+    return { title: truncar(item.title), body, corpoSemPrevia: body, tag, href: CENTRAL };
   }
 
   if (som === "pessoa") {
