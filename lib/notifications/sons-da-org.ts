@@ -23,11 +23,15 @@
  *
  * Módulo sem banco: roda no navegador (a campainha) e no servidor (a rota).
  */
+import { REF_KIND_SESSAO } from "@/lib/channels/health";
 import { ehAvisoDeEtapa } from "@/lib/leads/aviso-de-etapa";
 
 import type { SoundId } from "./sounds";
 
 export const BUCKET_DOS_SONS = "org-sounds";
+
+/** Os dois avisos que `avisoDaConexao` abre: QR a reescanear e conexão fora do ar. */
+const KINDS_DA_CONEXAO_CAIDA: ReadonlySet<string> = new Set(["qr_rescan", "channel_number_alert"]);
 
 export const TIPOS_DE_SOM = ["venda", "pessoa"] as const;
 export type TipoDeSom = (typeof TIPOS_DE_SOM)[number];
@@ -76,6 +80,11 @@ export function somDoAviso(aviso: { kind: string; ref_kind: string | null; title
   // A IA ficou sem saldo no provedor (`espera-de-saldo.ts`): as respostas estão
   // paradas até alguém recarregar — é o aviso que mais pede uma pessoa.
   if (aviso.kind === "other" && aviso.ref_kind === "ai_provider_credential") return "pessoa";
+  // Conexão de WhatsApp que caiu (`lib/channels/health.ts`): nenhuma mensagem
+  // entra nem sai até alguém agir. Antes só ficava na Central, e ninguém com o
+  // CRM fechado no bolso sabia. Só pede gente quando nasce da conexão
+  // (`ref_kind`): o `channel_number_alert` de outras origens segue só na tela.
+  if (KINDS_DA_CONEXAO_CAIDA.has(aviso.kind) && aviso.ref_kind === REF_KIND_SESSAO) return "pessoa";
   return null;
 }
 
